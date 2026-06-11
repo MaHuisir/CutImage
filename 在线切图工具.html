@@ -1,0 +1,1823 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>在线切图工具</title>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface2: #242836;
+    --border: #2e3347;
+    --accent: #5b8af0;
+    --accent2: #7c6af5;
+    --text: #e8eaf0;
+    --text2: #8b90a0;
+    --danger: #f0566a;
+    --success: #4caf82;
+    --radius: 12px;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    user-select: none;
+  }
+
+  /* ─── Header ─── */
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 24px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+  header .logo {
+    width: 32px; height: 32px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px; flex-shrink: 0;
+  }
+  header h1 { font-size: 16px; font-weight: 600; letter-spacing: 0.3px; }
+  header .tag {
+    font-size: 11px; color: var(--accent);
+    background: rgba(91,138,240,0.12);
+    border: 1px solid rgba(91,138,240,0.25);
+    border-radius: 20px;
+    padding: 2px 8px;
+    margin-left: auto;
+  }
+
+  /* ─── Tab Nav ─── */
+  .tab-nav {
+    display: flex;
+    gap: 4px;
+    margin: 14px auto 0;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 4px;
+    width: fit-content;
+  }
+  .tab-nav button {
+    padding: 8px 22px;
+    border-radius: 9px;
+    border: none;
+    background: transparent;
+    color: var(--text2);
+    font-size: 13px;
+    font-family: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .tab-nav button:hover { color: var(--text); background: var(--surface2); }
+  .tab-nav button.active {
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    color: #fff;
+    box-shadow: 0 2px 8px rgba(91,138,240,0.35);
+  }
+
+  /* ─── Main ─── */
+  main {
+    flex: 1;
+    display: flex;
+    gap: 20px;
+    padding: 16px 24px 20px;
+    max-width: 1400px;
+    width: 100%;
+    margin: 0 auto;
+    min-height: 0;
+  }
+
+  /* ─── Upload Zone ─── */
+  .upload-zone {
+    flex: 1;
+    border: 2px dashed var(--border);
+    border-radius: var(--radius);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    min-height: 400px;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+    background: var(--surface);
+    position: relative;
+    overflow: hidden;
+  }
+  .upload-zone:hover, .upload-zone.drag-over {
+    border-color: var(--accent);
+    background: rgba(91,138,240,0.05);
+  }
+  .upload-zone input[type="file"] { display: none; }
+  .upload-icon {
+    width: 64px; height: 64px;
+    background: var(--surface2);
+    border-radius: 16px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 28px;
+    transition: transform 0.2s;
+  }
+  .upload-zone:hover .upload-icon { transform: scale(1.08); }
+  .upload-zone p { color: var(--text2); font-size: 14px; text-align: center; line-height: 1.7; }
+  .upload-zone p strong { color: var(--accent); }
+  .upload-zone .formats { font-size: 12px; color: var(--text2); opacity: 0.55; }
+  .upload-zone .paste-hint {
+    font-size: 11px; color: var(--accent); opacity: 0.7; margin-top: 4px;
+  }
+
+  /* ─── Editor Area ─── */
+  .editor-area {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* ─── Canvas Container ─── */
+  .canvas-wrap {
+    flex: 1;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    position: relative;
+    min-height: 320px;
+    background-image:
+      linear-gradient(45deg, #1e2130 25%, transparent 25%),
+      linear-gradient(-45deg, #1e2130 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #1e2130 75%),
+      linear-gradient(-45deg, transparent 75%, #1e2130 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  }
+  .canvas-wrap canvas {
+    max-width: 100%;
+    max-height: 100%;
+    display: block;
+    cursor: crosshair;
+    position: relative;
+    z-index: 2;
+  }
+
+  /* Crop overlay */
+  .crop-overlay {
+    position: absolute;
+    border: 2px solid var(--accent);
+    box-shadow: 0 0 0 9999px rgba(0,0,0,0.30);
+    z-index: 3;
+    min-width: 16px;
+    min-height: 16px;
+  }
+  .crop-overlay::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border: 1px dashed rgba(255,255,255,0.35);
+    pointer-events: none;
+  }
+  .crop-overlay .grid-line { position: absolute; background: rgba(255,255,255,0.18); pointer-events: none; }
+  .crop-overlay .grid-line.h { width: 100%; height: 1px; left: 0; }
+  .crop-overlay .grid-line.h1 { top: 33.33%; }
+  .crop-overlay .grid-line.h2 { top: 66.66%; }
+  .crop-overlay .grid-line.v { width: 1px; height: 100%; top: 0; }
+  .crop-overlay .grid-line.v1 { left: 33.33%; }
+  .crop-overlay .grid-line.v2 { left: 66.66%; }
+
+  /* Resize handles */
+  .resize-handle {
+    position: absolute;
+    width: 12px; height: 12px;
+    background: #fff;
+    border: 2px solid var(--accent);
+    border-radius: 50%;
+    z-index: 4;
+  }
+  .resize-handle.nw { top: -6px; left: -6px; cursor: nw-resize; }
+  .resize-handle.ne { top: -6px; right: -6px; cursor: ne-resize; }
+  .resize-handle.sw { bottom: -6px; left: -6px; cursor: sw-resize; }
+  .resize-handle.se { bottom: -6px; right: -6px; cursor: se-resize; }
+  .resize-handle.n  { top: -6px; left: 50%; transform: translateX(-50%); cursor: n-resize; }
+  .resize-handle.s  { bottom: -6px; left: 50%; transform: translateX(-50%); cursor: s-resize; }
+  .resize-handle.w  { top: 50%; left: -6px; transform: translateY(-50%); cursor: w-resize; }
+  .resize-handle.e  { top: 50%; right: -6px; transform: translateY(-50%); cursor: e-resize; }
+  .crop-label {
+    position: absolute;
+    bottom: 6px; left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0,0,0,0.72);
+    color: #fff;
+    font-size: 12px;
+    padding: 2px 10px;
+    border-radius: 20px;
+    z-index: 5;
+    white-space: nowrap;
+    pointer-events: none;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ─── Split grid overlay ─── */
+  .split-grid-wrap {
+    position: absolute;
+    z-index: 3;
+    pointer-events: none;
+  }
+  .split-grid-wrap canvas { display: block; }
+  .split-line {
+    position: absolute;
+    pointer-events: all;
+    z-index: 5;
+    background: transparent;
+    transition: background 0.15s;
+  }
+  .split-line.v {
+    width: 14px;
+    top: 0;
+    cursor: ew-resize;
+    transform: translateX(-50%);
+  }
+  .split-line.h {
+    height: 14px;
+    left: 0;
+    cursor: ns-resize;
+    transform: translateY(-50%);
+  }
+  .split-line::after {
+    content: '';
+    position: absolute;
+    background: var(--accent);
+    border-radius: 2px;
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .split-line.v::after {
+    width: 3px; height: 100%; left: 50%; top: 0; transform: translateX(-50%);
+  }
+  .split-line.h::after {
+    height: 3px; width: 100%; top: 50%; left: 0; transform: translateY(-50%);
+  }
+  .split-line:hover::after,
+  .split-line.dragging::after { opacity: 1; }
+  .split-line.dragging { cursor: grabbing; }
+
+  /* Cell labels */
+  .split-cell-label {
+    position: absolute;
+    background: rgba(0,0,0,0.62);
+    color: #fff;
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 10px;
+    z-index: 4;
+    font-family: inherit;
+    pointer-events: none;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .split-cell-label.highlight {
+    background: var(--accent);
+    color: #fff;
+    font-weight: 600;
+    box-shadow: 0 0 8px rgba(91,138,240,0.5);
+  }
+
+  /* ─── Split Preview Strip ─── */
+  .split-preview {
+    display: flex;
+    gap: 10px;
+    overflow-x: auto;
+    padding: 6px 2px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+    min-height: 130px;
+    align-items: center;
+  }
+  .split-preview::-webkit-scrollbar { height: 5px; }
+  .split-preview::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  .split-thumb {
+    flex-shrink: 0;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 2px solid var(--border);
+    cursor: pointer;
+    transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s;
+    position: relative;
+    background: var(--surface2);
+  }
+  .split-thumb:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .split-thumb.selected { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(91,138,240,0.4); }
+  .split-thumb canvas { display: block; }
+  .split-thumb-label {
+    position: absolute;
+    bottom: 3px; left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0,0,0,0.68);
+    color: #fff;
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 8px;
+    white-space: nowrap;
+    font-family: inherit;
+  }
+  .split-thumb-download {
+    position: absolute;
+    top: 3px; right: 3px;
+    width: 24px; height: 24px;
+    background: rgba(91,138,240,0.85);
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.15s;
+    border: none;
+    color: #fff;
+    line-height: 1;
+  }
+  .split-thumb:hover .split-thumb-download { opacity: 1; }
+  .split-thumb-download:hover { background: var(--accent); }
+
+  /* ─── Sidebar ─── */
+  .sidebar {
+    width: 275px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    flex-shrink: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+  .sidebar::-webkit-scrollbar { width: 4px; }
+  .sidebar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .panel-header {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--text2);
+    text-transform: uppercase;
+    letter-spacing: 0.7px;
+  }
+  .panel-body { padding: 14px; display: flex; flex-direction: column; gap: 11px; }
+
+  /* Ratio Buttons */
+  .ratio-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 6px;
+  }
+  .ratio-btn {
+    padding: 7px 2px;
+    border: 1.5px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface2);
+    color: var(--text2);
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.15s;
+    text-align: center;
+    font-family: inherit;
+  }
+  .ratio-btn:hover { border-color: var(--accent); color: var(--text); }
+  .ratio-btn.active {
+    border-color: var(--accent);
+    background: rgba(91,138,240,0.15);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .ratio-btn.wide { grid-column: span 2; }
+
+  /* Split pattern grid */
+  .split-pattern-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 7px;
+  }
+  .split-pattern-btn {
+    padding: 10px 4px;
+    border: 1.5px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface2);
+    color: var(--text2);
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.15s;
+    text-align: center;
+    font-family: inherit;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+  }
+  .split-pattern-btn:hover { border-color: var(--accent); color: var(--text); }
+  .split-pattern-btn.active {
+    border-color: var(--accent);
+    background: rgba(91,138,240,0.15);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .split-pattern-btn .pattern-icon { font-size: 20px; line-height: 1; }
+  .split-pattern-btn .pattern-label { font-size: 12px; font-weight: 600; }
+  .split-pattern-btn .pattern-desc { font-size: 10px; opacity: 0.65; }
+
+  /* Custom ratio */
+  .custom-ratio {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 2px;
+  }
+  .custom-ratio input[type="number"] {
+    flex: 1;
+    background: var(--surface2);
+    border: 1.5px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    padding: 6px 8px;
+    font-size: 13px;
+    font-family: inherit;
+    outline: none;
+    width: 0; min-width: 0;
+    transition: border-color 0.15s;
+    -moz-appearance: textfield;
+  }
+  .custom-ratio input[type="number"]:focus { border-color: var(--accent); }
+  .custom-ratio input[type="number"]::-webkit-inner-spin-button,
+  .custom-ratio input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none; margin: 0;
+  }
+  .custom-ratio span { color: var(--text2); font-size: 13px; flex-shrink: 0; }
+  .custom-ratio .apply-btn {
+    padding: 6px 10px;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    font-size: 12px;
+    cursor: pointer;
+    font-family: inherit;
+    font-weight: 600;
+    transition: opacity 0.15s;
+    flex-shrink: 0;
+  }
+  .custom-ratio .apply-btn:hover { opacity: 0.85; }
+
+  /* Slider */
+  .slider-row { display: flex; flex-direction: column; gap: 6px; }
+  .slider-row label {
+    font-size: 12px; color: var(--text2);
+    display: flex; justify-content: space-between;
+  }
+  .slider-row label span { color: var(--accent); font-variant-numeric: tabular-nums; }
+  input[type="range"] {
+    -webkit-appearance: none; width: 100%; height: 4px;
+    border-radius: 2px; background: var(--surface2);
+    outline: none; border: none;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 16px; height: 16px;
+    border-radius: 50%; background: var(--accent); cursor: pointer;
+    box-shadow: 0 0 0 3px rgba(91,138,240,0.2);
+    transition: box-shadow 0.15s;
+  }
+  input[type="range"]::-webkit-slider-thumb:hover {
+    box-shadow: 0 0 0 5px rgba(91,138,240,0.25);
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 16px; height: 16px; border-radius: 50%;
+    background: var(--accent); cursor: pointer;
+    border: none; box-shadow: 0 0 0 3px rgba(91,138,240,0.2);
+  }
+
+  /* Output info */
+  .output-info {
+    background: var(--surface2);
+    border-radius: 8px;
+    padding: 9px 12px;
+    font-size: 12px;
+    color: var(--text2);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .output-info .row { display: flex; justify-content: space-between; }
+  .output-info .val { color: var(--text); font-variant-numeric: tabular-nums; }
+  .output-info .val.highlight { color: var(--success); }
+
+  /* Format select */
+  .format-row { display: flex; gap: 6px; }
+  .format-btn {
+    flex: 1; padding: 7px 2px;
+    border: 1.5px solid var(--border);
+    border-radius: 7px; background: var(--surface2);
+    color: var(--text2); font-size: 12px;
+    cursor: pointer; font-family: inherit;
+    transition: all 0.15s; text-align: center;
+  }
+  .format-btn:hover { border-color: var(--accent); color: var(--text); }
+  .format-btn.active {
+    border-color: var(--accent);
+    background: rgba(91,138,240,0.12);
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  /* Action buttons */
+  .btn-row { display: flex; flex-direction: column; gap: 8px; }
+  .btn {
+    padding: 10px 14px; border-radius: 10px;
+    border: none; font-size: 13px; font-family: inherit;
+    font-weight: 600; cursor: pointer;
+    display: flex; align-items: center;
+    justify-content: center; gap: 7px;
+    transition: all 0.15s; letter-spacing: 0.2px;
+  }
+  .btn-primary {
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    color: #fff; box-shadow: 0 4px 14px rgba(91,138,240,0.3);
+  }
+  .btn-primary:hover {
+    opacity: 0.92; box-shadow: 0 6px 18px rgba(91,138,240,0.4);
+    transform: translateY(-1px);
+  }
+  .btn-primary:active { transform: translateY(0); }
+  .btn-primary:disabled {
+    opacity: 0.45; cursor: not-allowed;
+    transform: none !important; box-shadow: none !important;
+  }
+  .btn-secondary {
+    background: var(--surface2); color: var(--text);
+    border: 1.5px solid var(--border);
+  }
+  .btn-secondary:hover { border-color: var(--accent); color: var(--accent); }
+  .btn-danger {
+    background: rgba(240,86,106,0.1); color: var(--danger);
+    border: 1.5px solid rgba(240,86,106,0.25);
+  }
+  .btn-danger:hover { background: rgba(240,86,106,0.18); }
+
+  /* ─── Toast ─── */
+  .toast {
+    position: fixed; bottom: 24px; right: 24px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 11px 18px;
+    font-size: 13px; display: flex; align-items: center; gap: 9px;
+    z-index: 1000; box-shadow: 0 8px 32px rgba(0,0,0,0.45);
+    transform: translateY(80px); opacity: 0;
+    transition: all 0.35s cubic-bezier(0.34,1.56,0.64,1);
+    pointer-events: none;
+  }
+  .toast.show { transform: translateY(0); opacity: 1; }
+  .toast .icon { font-size: 16px; }
+  .toast.success .icon { color: var(--success); }
+  .toast.error .icon { color: var(--danger); }
+
+  /* ─── Hidden ─── */
+  #exportCanvas, #exportCanvasSplit { display: none; }
+
+  /* ─── Responsive ─── */
+  @media (max-width: 900px) {
+    main { flex-direction: column; padding: 10px 12px 16px; }
+    .sidebar { width: 100%; max-height: 320px; }
+    .canvas-wrap { min-height: 260px; }
+    .upload-zone { min-height: 200px; }
+    .tab-nav { margin-top: 10px; }
+    .tab-nav button { padding: 7px 14px; font-size: 12px; }
+  }
+
+  /* Split layout tweaks */
+  body.split-mode .canvas-wrap { flex: 0 0 auto; height: 400px; }
+  body.split-mode .split-preview { max-height: 140px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">✂</div>
+  <h1>在线切图工具</h1>
+  <div class="tab-nav">
+    <button id="tabCrop" class="active" data-tab="crop">✂️ 单张裁剪</button>
+    <button id="tabSplit" data-tab="split">🔲 图片分割</button>
+  </div>
+  <span class="tag">Pure JS · 无上传</span>
+</header>
+
+<main>
+  <!-- Upload Zone -->
+  <div class="upload-zone" id="uploadZone">
+    <input type="file" id="fileInput" accept="image/*">
+    <div class="upload-icon">📁</div>
+    <p><strong>点击上传图片</strong><br>或将图片拖拽到此处</p>
+    <span class="formats">支持 JPG · PNG · WebP · GIF · BMP</span>
+    <span class="paste-hint">💡 也可以 Ctrl+V 粘贴剪贴板图片</span>
+  </div>
+
+  <!-- Editor Area -->
+  <div class="editor-area" id="editorArea" style="display:none">
+
+    <!-- Crop Mode -->
+    <div id="cropMode">
+      <div class="canvas-wrap" id="canvasWrap">
+        <canvas id="mainCanvas"></canvas>
+        <div class="crop-overlay" id="cropOverlay">
+          <div class="grid-line h h1"></div>
+          <div class="grid-line h h2"></div>
+          <div class="grid-line v v1"></div>
+          <div class="grid-line v v2"></div>
+          <div class="resize-handle nw" data-handle="nw"></div>
+          <div class="resize-handle ne" data-handle="ne"></div>
+          <div class="resize-handle sw" data-handle="sw"></div>
+          <div class="resize-handle se" data-handle="se"></div>
+          <div class="resize-handle n"  data-handle="n"></div>
+          <div class="resize-handle s"  data-handle="s"></div>
+          <div class="resize-handle w"  data-handle="w"></div>
+          <div class="resize-handle e"  data-handle="e"></div>
+          <div class="crop-label" id="cropLabel">—</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Split Mode -->
+    <div id="splitMode" style="display:none">
+      <div class="canvas-wrap" id="splitCanvasWrap">
+        <canvas id="splitCanvas"></canvas>
+        <div class="split-grid-wrap" id="splitGridWrap">
+          <canvas id="splitGridCanvas"></canvas>
+        </div>
+        <!-- Split lines injected here by JS -->
+        <div id="splitLines"></div>
+      </div>
+      <div class="split-preview" id="splitPreview"></div>
+    </div>
+
+    <!-- Sidebar -->
+    <div class="sidebar">
+      <!-- Crop panels -->
+      <div id="cropPanels">
+        <div class="panel">
+          <div class="panel-header">📐 裁剪比例</div>
+          <div class="panel-body">
+            <div class="ratio-grid">
+              <button class="ratio-btn active" data-ratio="free">自由</button>
+              <button class="ratio-btn" data-ratio="1:1">1:1</button>
+              <button class="ratio-btn" data-ratio="4:3">4:3</button>
+              <button class="ratio-btn" data-ratio="16:9">16:9</button>
+              <button class="ratio-btn" data-ratio="3:2">3:2</button>
+              <button class="ratio-btn" data-ratio="2:3">2:3</button>
+              <button class="ratio-btn" data-ratio="9:16">9:16</button>
+              <button class="ratio-btn" data-ratio="3:4">3:4</button>
+              <button class="ratio-btn wide" data-ratio="21:9">21:9</button>
+            </div>
+            <div class="custom-ratio">
+              <input type="number" id="ratioW" placeholder="宽" min="1" max="99">
+              <span>:</span>
+              <input type="number" id="ratioH" placeholder="高" min="1" max="99">
+              <button class="apply-btn" id="applyCustomRatio">应用</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">🖼 原图信息</div>
+          <div class="panel-body">
+            <div class="output-info">
+              <div class="row"><span>尺寸</span><span class="val" id="infoSize">—</span></div>
+              <div class="row"><span>文件</span><span class="val" id="infoName">—</span></div>
+              <div class="row"><span>格式</span><span class="val" id="infoFmt">—</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">📤 输出设置</div>
+          <div class="panel-body">
+            <div class="format-row">
+              <button class="format-btn active" data-format="png">PNG</button>
+              <button class="format-btn" data-format="jpeg">JPG</button>
+              <button class="format-btn" data-format="webp">WebP</button>
+            </div>
+            <div class="slider-row">
+              <label>图片质量 <span id="qualityVal">92%</span></label>
+              <input type="range" id="qualitySlider" min="10" max="100" value="92" step="1">
+            </div>
+            <div class="output-info">
+              <div class="row"><span>裁剪尺寸</span><span class="val highlight" id="outSize">—</span></div>
+              <div class="row"><span>宽高比</span><span class="val" id="outRatio">—</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button class="btn btn-primary" id="downloadBtn">⬇ 下载裁剪图</button>
+          <button class="btn btn-secondary" id="resetBtn">🔄 重置裁剪框</button>
+          <button class="btn btn-danger" id="changeImgBtn">🖼 更换图片</button>
+        </div>
+      </div>
+
+      <!-- Split panels -->
+      <div id="splitPanels" style="display:none">
+        <div class="panel">
+          <div class="panel-header">🔲 分割方式</div>
+          <div class="panel-body">
+            <div class="split-pattern-grid">
+              <button class="split-pattern-btn active" data-rows="3" data-cols="3">
+                <div class="pattern-icon">⊞</div><div class="pattern-label">3 × 3</div><div class="pattern-desc">平均切为 9 张</div>
+              </button>
+              <button class="split-pattern-btn" data-rows="2" data-cols="2">
+                <div class="pattern-icon">⊟</div><div class="pattern-label">2 × 2</div><div class="pattern-desc">平均切为 4 张</div>
+              </button>
+              <button class="split-pattern-btn" data-rows="1" data-cols="3">
+                <div class="pattern-icon">≡</div><div class="pattern-label">1 × 3</div><div class="pattern-desc">水平切为 3 张</div>
+              </button>
+              <button class="split-pattern-btn" data-rows="3" data-cols="1">
+                <div class="pattern-icon">⋮</div><div class="pattern-label">3 × 1</div><div class="pattern-desc">垂直切为 3 张</div>
+              </button>
+              <button class="split-pattern-btn" data-rows="2" data-cols="3">
+                <div class="pattern-icon">⫦</div><div class="pattern-label">2 × 3</div><div class="pattern-desc">切为 6 张</div>
+              </button>
+              <button class="split-pattern-btn" data-rows="1" data-cols="2">
+                <div class="pattern-icon">⫤</div><div class="pattern-label">1 × 2</div><div class="pattern-desc">水平切为 2 张</div>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">📋 分割预览</div>
+          <div class="panel-body">
+            <div class="output-info">
+              <div class="row"><span>原图尺寸</span><span class="val" id="splitSrcSize">—</span></div>
+              <div class="row"><span>分割块数</span><span class="val highlight" id="splitCount">—</span></div>
+              <div class="row"><span>单块尺寸</span><span class="val" id="splitChunkSize">—</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">📤 输出设置</div>
+          <div class="panel-body">
+            <div class="format-row">
+              <button class="format-btn active" data-format="png">PNG</button>
+              <button class="format-btn" data-format="jpeg">JPG</button>
+              <button class="format-btn" data-format="webp">WebP</button>
+            </div>
+            <div class="slider-row">
+              <label>图片质量 <span id="splitQualityVal">92%</span></label>
+              <input type="range" id="splitQualitySlider" min="10" max="100" value="92" step="1">
+            </div>
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button class="btn btn-primary" id="downloadAllBtn">⬇ 下载全部 (<span id="downloadAllCount">9</span>张)</button>
+          <button class="btn btn-secondary" id="splitChangeImgBtn">🖼 更换图片</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<canvas id="exportCanvas"></canvas>
+<canvas id="exportCanvasSplit"></canvas>
+
+<div class="toast" id="toast">
+  <span class="icon">✓</span>
+  <span class="msg"></span>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  // ─── Helpers ───
+  var $ = function(id) { return document.getElementById(id); };
+
+  function showToast(msg, type) {
+    type = type || 'success';
+    var toast = $('toast');
+    toast.querySelector('.msg').textContent = msg;
+    toast.className = 'toast ' + type;
+    toast.classList.add('show');
+    if (toast._timer) clearTimeout(toast._timer);
+    toast._timer = setTimeout(function() { toast.classList.remove('show'); }, 2500);
+  }
+
+  // ─── State ───
+  var srcImage = null;
+  var currentTab = 'crop';
+  var scale = 1, offsetX = 0, offsetY = 0;
+  var imgDisplayW = 0, imgDisplayH = 0;
+  var outputFormat = 'png', quality = 0.92;
+
+  // Crop state
+  var cropX = 0, cropY = 0, cropW = 100, cropH = 100;
+  var aspectRatio = null;
+  var isDragging = false, isResizing = false, dragMode = null;
+  var dragStartX = 0, dragStartY = 0, dragStartCrop = {};
+
+  // Split state — splitRatio[i] = pixel position fraction of line i
+  // vertical lines: splitV = [0.333, 0.667] etc.
+  var splitRows = 3, splitCols = 3;
+  var splitVRatios = null; // null = equal division, array = custom ratios
+  var splitHRatios = null;
+  var selectedThumbIndex = -1;
+
+  // Split drag state
+  var isSplitDragging = false;
+  var splitDragType = null; // 'v' or 'h'
+  var splitDragIndex = -1;
+  var splitDragStart = 0;
+  var splitDragRatioStart = 0;
+
+  // Undo
+  var undoStack = [];
+
+  function pushUndo() {
+    undoStack.push({
+      cropX: cropX, cropY: cropY, cropW: cropW, cropH: cropH,
+      aspectRatio: aspectRatio
+    });
+    if (undoStack.length > 20) undoStack.shift();
+  }
+  function undo() {
+    if (undoStack.length === 0) return;
+    var s = undoStack.pop();
+    cropX = s.cropX; cropY = s.cropY;
+    cropW = s.cropW; cropH = s.cropH;
+    aspectRatio = s.aspectRatio;
+    updateRatioUI();
+    constrainCrop();
+    drawCanvas();
+    showToast('已撤销');
+  }
+
+  function updateRatioUI() {
+    document.querySelectorAll('.ratio-btn').forEach(function(b) { b.classList.remove('active'); });
+    if (aspectRatio === null) {
+      var freeBtn = document.querySelector('.ratio-btn[data-ratio="free"]');
+      if (freeBtn) freeBtn.classList.add('active');
+    } else {
+      document.querySelectorAll('.ratio-btn[data-ratio]').forEach(function(b) {
+        if (b.dataset.ratio !== 'free') {
+          var parts = b.dataset.ratio.split(':');
+          if (Math.abs((parseFloat(parts[0]) / parseFloat(parts[1])) - aspectRatio) < 0.01) {
+            b.classList.add('active');
+          }
+        }
+      });
+    }
+  }
+
+  // ─── Tab Switching ───
+  $('tabCrop').addEventListener('click', function() { switchTab('crop'); });
+  $('tabSplit').addEventListener('click', function() { switchTab('split'); });
+
+  function switchTab(tab) {
+    currentTab = tab;
+    document.querySelectorAll('.tab-nav button').forEach(function(b) { b.classList.remove('active'); });
+    if (tab === 'crop') {
+      $('tabCrop').classList.add('active');
+      $('cropMode').style.display = '';
+      $('splitMode').style.display = 'none';
+      $('cropPanels').style.display = '';
+      $('splitPanels').style.display = 'none';
+      document.body.classList.remove('split-mode');
+      if (srcImage) {
+        layoutCanvas();
+        constrainCrop();
+        drawCanvas();
+      }
+    } else {
+      $('tabSplit').classList.add('active');
+      $('cropMode').style.display = 'none';
+      $('splitMode').style.display = '';
+      $('cropPanels').style.display = 'none';
+      $('splitPanels').style.display = '';
+      document.body.classList.add('split-mode');
+      if (srcImage) {
+        splitVRatios = null;
+        splitHRatios = null;
+        layoutSplitCanvas();
+        drawSplitCanvas();
+        renderSplitPreview();
+        updateSplitInfo();
+      }
+    }
+  }
+
+  // ─── File Load ───
+  function loadImage(file) {
+    if (!file || !file.type.startsWith('image/')) {
+      showToast('请选择图片文件', 'error');
+      return;
+    }
+    var reader = new FileReader();
+    reader.onload = function(e) {
+      var img = new Image();
+      img.onload = function() {
+        srcImage = img;
+        undoStack = [];
+        initEditor(file, img);
+      };
+      img.onerror = function() { showToast('图片加载失败', 'error'); };
+      img.src = e.target.result;
+    };
+    reader.onerror = function() { showToast('文件读取失败', 'error'); };
+    reader.readAsDataURL(file);
+  }
+
+  function initEditor(file, img) {
+    $('uploadZone').style.display = 'none';
+    $('editorArea').style.display = 'flex';
+    document.querySelector('.tab-nav').style.display = 'flex';
+
+    $('infoSize').textContent = img.width + ' × ' + img.height;
+    var dispName = file.name.length > 18 ? file.name.substring(0, 16) + '…' : file.name;
+    $('infoName').textContent = dispName;
+    $('infoFmt').textContent = (file.type.split('/')[1] || '—').toUpperCase();
+
+    if (currentTab === 'crop') {
+      layoutCanvas();
+      resetCropBox();
+    } else {
+      splitVRatios = null;
+      splitHRatios = null;
+      layoutSplitCanvas();
+      drawSplitCanvas();
+      renderSplitPreview();
+      updateSplitInfo();
+    }
+  }
+
+  // ══════════════════════════════════════
+  // CROP MODE
+  // ══════════════════════════════════════
+  function layoutCanvas() {
+    var wrap = $('canvasWrap');
+    var wrapW = wrap.clientWidth, wrapH = wrap.clientHeight;
+    var ratio = Math.min(wrapW / srcImage.width, wrapH / srcImage.height);
+    imgDisplayW = Math.round(srcImage.width * ratio);
+    imgDisplayH = Math.round(srcImage.height * ratio);
+    scale = ratio;
+    offsetX = Math.round((wrapW - imgDisplayW) / 2);
+    offsetY = Math.round((wrapH - imgDisplayH) / 2);
+    $('mainCanvas').width = wrapW;
+    $('mainCanvas').height = wrapH;
+    drawCanvas();
+  }
+
+  function drawCanvas() {
+    var ctx = $('mainCanvas').getContext('2d');
+    ctx.clearRect(0, 0, $('mainCanvas').width, $('mainCanvas').height);
+    ctx.drawImage(srcImage, offsetX, offsetY, imgDisplayW, imgDisplayH);
+  }
+
+  function resetCropBox() {
+    var margin = 2;
+    cropX = offsetX + margin;
+    cropY = offsetY + margin;
+    cropW = imgDisplayW - margin * 2;
+    cropH = imgDisplayH - margin * 2;
+    if (aspectRatio !== null) {
+      cropH = cropW / aspectRatio;
+      if (cropY + cropH > offsetY + imgDisplayH) {
+        cropH = (offsetY + imgDisplayH - margin) - cropY;
+        cropW = cropH * aspectRatio;
+        cropX = offsetX + (imgDisplayW - cropW) / 2;
+      }
+    }
+    undoStack = [];
+    constrainCrop();
+    updateCropOverlay();
+  }
+
+  function updateCropOverlay() {
+    var overlay = $('cropOverlay');
+    overlay.style.left = cropX + 'px';
+    overlay.style.top = cropY + 'px';
+    overlay.style.width = cropW + 'px';
+    overlay.style.height = cropH + 'px';
+    var realW = Math.round(cropW / scale);
+    var realH = Math.round(cropH / scale);
+    $('cropLabel').textContent = realW + ' × ' + realH + '  (1:' + (cropW / cropH).toFixed(2) + ')';
+    $('outSize').textContent = realW + ' × ' + realH;
+    $('outRatio').textContent = aspectRatio !== null ? aspectRatio.toFixed(2) + ':1' : '自由';
+    var hideEdge = aspectRatio === null;
+    ['n','s','e','w'].forEach(function(h) {
+      var el = overlay.querySelector('[data-handle="' + h + '"]');
+      if (el) el.style.display = hideEdge ? 'none' : '';
+    });
+  }
+
+  function constrainCrop() {
+    var maxX = offsetX + imgDisplayW;
+    var maxY = offsetY + imgDisplayH;
+    if (cropX < offsetX) { cropW += cropX - offsetX; cropX = offsetX; }
+    if (cropY < offsetY) { cropH += cropY - offsetY; cropY = offsetY; }
+    if (cropX + cropW > maxX) cropW = maxX - cropX;
+    if (cropY + cropH > maxY) cropH = maxY - cropY;
+    var minSz = 16;
+    if (cropW < minSz) { cropW = minSz; }
+    if (cropH < minSz) { cropH = minSz; }
+    if (aspectRatio !== null) {
+      var newH = cropW / aspectRatio;
+      if (cropY + newH <= maxY) {
+        cropH = newH;
+      } else {
+        cropH = maxY - cropY;
+        cropW = cropH * aspectRatio;
+      }
+    }
+    updateCropOverlay();
+  }
+
+  // Crop resize handles
+  $('cropOverlay').querySelectorAll('.resize-handle').forEach(function(handle) {
+    handle.addEventListener('mousedown', function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      pushUndo();
+      isResizing = true;
+      dragMode = handle.dataset.handle;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+      dragStartCrop = { x: cropX, y: cropY, w: cropW, h: cropH };
+    });
+  });
+
+  // Crop move
+  $('cropOverlay').addEventListener('mousedown', function(e) {
+    if (e.target.classList.contains('resize-handle')) return;
+    e.preventDefault();
+    pushUndo();
+    isDragging = true;
+    dragMode = 'move';
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    dragStartCrop = { x: cropX, y: cropY, w: cropW, h: cropH };
+  });
+
+  // Canvas empty area click → move crop box center here
+  $('mainCanvas').addEventListener('mousedown', function(e) {
+    if (isDragging || isResizing) return;
+    var rect = $('mainCanvas').getBoundingClientRect();
+    var mx = e.clientX - rect.left;
+    var my = e.clientY - rect.top;
+    if (mx >= offsetX && mx <= offsetX + imgDisplayW &&
+        my >= offsetY && my <= offsetY + imgDisplayH &&
+        (mx < cropX || mx > cropX + cropW || my < cropY || my > cropY + cropH)) {
+      e.preventDefault();
+      pushUndo();
+      var newX = Math.max(offsetX, Math.min(mx - cropW / 2, offsetX + imgDisplayW - cropW));
+      var newY = Math.max(offsetY, Math.min(my - cropH / 2, offsetY + imgDisplayH - cropH));
+      cropX = newX; cropY = newY;
+      isDragging = true;
+      dragMode = 'move';
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+      dragStartCrop = { x: cropX, y: cropY, w: cropW, h: cropH };
+    }
+  });
+
+  document.addEventListener('mousemove', function(e) {
+    if (!isDragging && !isResizing) return;
+    var dx = e.clientX - dragStartX;
+    var dy = e.clientY - dragStartY;
+    if (dragMode === 'move') {
+      cropX = dragStartCrop.x + dx;
+      cropY = dragStartCrop.y + dy;
+    } else {
+      var locked = aspectRatio !== null;
+      switch (dragMode) {
+        case 'se': cropW = Math.max(16, dragStartCrop.w + dx); cropH = locked ? cropW / aspectRatio : Math.max(16, dragStartCrop.h + dy); break;
+        case 'sw': cropW = Math.max(16, dragStartCrop.w - dx); cropX = dragStartCrop.x + dragStartCrop.w - cropW; cropH = locked ? cropW / aspectRatio : Math.max(16, dragStartCrop.h + dy); break;
+        case 'ne': cropW = Math.max(16, dragStartCrop.w + dx); cropH = locked ? cropW / aspectRatio : Math.max(16, dragStartCrop.h - dy); cropY = dragStartCrop.y + dragStartCrop.h - cropH; break;
+        case 'nw': cropW = Math.max(16, dragStartCrop.w - dx); cropX = dragStartCrop.x + dragStartCrop.w - cropW; cropH = locked ? cropW / aspectRatio : Math.max(16, dragStartCrop.h - dy); cropY = dragStartCrop.y + dragStartCrop.h - cropH; break;
+        case 'e':  cropW = Math.max(16, dragStartCrop.w + dx); if (locked) cropH = cropW / aspectRatio; break;
+        case 'w':  cropW = Math.max(16, dragStartCrop.w - dx); cropX = dragStartCrop.x + dragStartCrop.w - cropW; if (locked) cropH = cropW / aspectRatio; break;
+        case 's':  cropH = Math.max(16, dragStartCrop.h + dy); if (locked) cropW = cropH * aspectRatio; break;
+        case 'n':  cropH = Math.max(16, dragStartCrop.h - dy); cropY = dragStartCrop.y + dragStartCrop.h - cropH; if (locked) cropW = cropH * aspectRatio; break;
+      }
+    }
+    constrainCrop();
+    drawCanvas();
+  });
+
+  document.addEventListener('mouseup', function() {
+    isDragging = false;
+    isResizing = false;
+    dragMode = null;
+    if (srcImage && currentTab === 'crop') drawCanvas();
+  });
+
+  // Double-click canvas → reset crop
+  $('mainCanvas').addEventListener('dblclick', function(e) {
+    e.preventDefault();
+    resetCropBox();
+    drawCanvas();
+    showToast('已重置为整图');
+  });
+
+  // Zoom
+  $('canvasWrap').addEventListener('wheel', function(e) {
+    e.preventDefault();
+    if (!srcImage) return;
+    var delta = e.deltaY > 0 ? 0.92 : 1.08;
+    var rect = $('mainCanvas').getBoundingClientRect();
+    var mx = e.clientX - rect.left;
+    var my = e.clientY - rect.top;
+    var newScale = Math.max(0.1, Math.min(20, scale * delta));
+    var factor = newScale / scale;
+    imgDisplayW = Math.round(srcImage.width * newScale);
+    imgDisplayH = Math.round(srcImage.height * newScale);
+    offsetX = mx - (mx - offsetX) * factor;
+    offsetY = my - (my - offsetY) * factor;
+    scale = newScale;
+    cropX = offsetX + (cropX - offsetX) * factor;
+    cropY = offsetY + (cropY - offsetY) * factor;
+    cropW *= factor; cropH *= factor;
+    drawCanvas();
+    constrainCrop();
+  }, { passive: false });
+
+  // Ratio buttons
+  document.querySelectorAll('.ratio-btn').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      pushUndo();
+      document.querySelectorAll('.ratio-btn').forEach(function(b) { b.classList.remove('active'); });
+      btn.classList.add('active');
+      var r = btn.dataset.ratio;
+      if (r === 'free') {
+        aspectRatio = null;
+      } else {
+        var parts = r.split(':');
+        aspectRatio = parseInt(parts[0]) / parseInt(parts[1]);
+        cropH = cropW / aspectRatio;
+        constrainCrop();
+      }
+      drawCanvas();
+    });
+  });
+
+  // Custom ratio
+  function applyCustomRatio() {
+    var w = parseFloat($('ratioW').value);
+    var h = parseFloat($('ratioH').value);
+    if (w > 0 && h > 0) {
+      pushUndo();
+      aspectRatio = w / h;
+      document.querySelectorAll('.ratio-btn').forEach(function(b) { b.classList.remove('active'); });
+      cropH = cropW / aspectRatio;
+      constrainCrop();
+      drawCanvas();
+      showToast('已设为 ' + w + ':' + h + ' 比例');
+    }
+  }
+  $('applyCustomRatio').addEventListener('click', applyCustomRatio);
+  $('ratioW').addEventListener('keydown', function(e) { if (e.key === 'Enter') applyCustomRatio(); });
+  $('ratioH').addEventListener('keydown', function(e) { if (e.key === 'Enter') applyCustomRatio(); });
+
+  // Download crop
+  $('downloadBtn').addEventListener('click', function() {
+    if (!srcImage) return;
+    var realX = Math.round((cropX - offsetX) / scale);
+    var realY = Math.round((cropY - offsetY) / scale);
+    var realW = Math.round(cropW / scale);
+    var realH = Math.round(cropH / scale);
+    var exp = $('exportCanvas');
+    exp.width = realW; exp.height = realH;
+    var mime = outputFormat === 'jpeg' ? 'image/jpeg' : outputFormat === 'webp' ? 'image/webp' : 'image/png';
+    exp.getContext('2d').drawImage(srcImage, realX, realY, realW, realH, 0, 0, realW, realH);
+    var baseName = $('infoName').textContent.replace(/\.[^.]+$/, '');
+    triggerDownload(exp, mime, quality, baseName + '_cropped.' + (outputFormat === 'jpeg' ? 'jpg' : outputFormat));
+    var dataUrl = exp.toDataURL(mime, quality);
+    var sizeKB = Math.round((dataUrl.length - dataUrl.indexOf(',') - 1) * 0.75 / 1024);
+    showToast('已保存 ' + realW + '×' + realH + ' (~' + sizeKB + 'KB)');
+  });
+
+  $('resetBtn').addEventListener('click', function() {
+    pushUndo();
+    resetCropBox();
+    drawCanvas();
+    showToast('裁剪框已重置');
+  });
+
+  // ══════════════════════════════════════
+  // SPLIT MODE
+  // ══════════════════════════════════════
+  function layoutSplitCanvas() {
+    var wrap = $('splitCanvasWrap');
+    var wrapW = wrap.clientWidth, wrapH = wrap.clientHeight;
+    var ratio = Math.min(wrapW / srcImage.width, wrapH / srcImage.height);
+    imgDisplayW = Math.round(srcImage.width * ratio);
+    imgDisplayH = Math.round(srcImage.height * ratio);
+    scale = ratio;
+    offsetX = Math.round((wrapW - imgDisplayW) / 2);
+    offsetY = Math.round((wrapH - imgDisplayH) / 2);
+    var sc = $('splitCanvas');
+    sc.width = wrapW; sc.height = wrapH;
+    var gc = $('splitGridCanvas');
+    gc.width = imgDisplayW; gc.height = imgDisplayH;
+    var gw = $('splitGridWrap');
+    gw.style.left = offsetX + 'px';
+    gw.style.top = offsetY + 'px';
+    gw.style.width = imgDisplayW + 'px';
+    gw.style.height = imgDisplayH + 'px';
+  }
+
+  function drawSplitCanvas() {
+    // Draw image
+    var sc = $('splitCanvas');
+    var sctx = sc.getContext('2d');
+    sctx.clearRect(0, 0, sc.width, sc.height);
+    sctx.drawImage(srcImage, offsetX, offsetY, imgDisplayW, imgDisplayH);
+
+    // Draw grid on overlay canvas
+    var gc = $('splitGridCanvas');
+    var gctx = gc.getContext('2d');
+    gctx.clearRect(0, 0, gc.width, gc.height);
+    drawGridLines(gctx, gc.width, gc.height);
+
+    // Rebuild draggable line elements
+    buildSplitLines();
+    renderSplitLabels();
+  }
+
+  function getVRatios() {
+    if (splitVRatios) return splitVRatios;
+    var r = [];
+    for (var i = 1; i < splitCols; i++) r.push(i / splitCols);
+    return r;
+  }
+
+  function getHRatios() {
+    if (splitHRatios) return splitHRatios;
+    var r = [];
+    for (var i = 1; i < splitRows; i++) r.push(i / splitRows);
+    return r;
+  }
+
+  function drawGridLines(ctx, w, h) {
+    ctx.clearRect(0, 0, w, h);
+    ctx.strokeStyle = 'rgba(91,138,240,0.85)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 4]);
+
+    var vR = getVRatios();
+    vR.forEach(function(r) {
+      ctx.beginPath();
+      ctx.moveTo(r * w, 0);
+      ctx.lineTo(r * w, h);
+      ctx.stroke();
+    });
+
+    var hR = getHRatios();
+    hR.forEach(function(r) {
+      ctx.beginPath();
+      ctx.moveTo(0, r * h);
+      ctx.lineTo(w, r * h);
+      ctx.stroke();
+    });
+    ctx.setLineDash([]);
+  }
+
+  function buildSplitLines() {
+    var container = $('splitLines');
+    container.innerHTML = '';
+
+    var vR = getVRatios();
+    vR.forEach(function(ratio, i) {
+      var el = document.createElement('div');
+      el.className = 'split-line v';
+      el.style.left = (offsetX + ratio * imgDisplayW) + 'px';
+      el.style.top = offsetY + 'px';
+      el.style.height = imgDisplayH + 'px';
+      el.dataset.type = 'v';
+      el.dataset.index = i;
+      el.dataset.ratio = ratio;
+      bindSplitLine(el);
+      container.appendChild(el);
+    });
+
+    var hR = getHRatios();
+    hR.forEach(function(ratio, i) {
+      var el = document.createElement('div');
+      el.className = 'split-line h';
+      el.style.left = offsetX + 'px';
+      el.style.top = (offsetY + ratio * imgDisplayH) + 'px';
+      el.style.width = imgDisplayW + 'px';
+      el.dataset.type = 'h';
+      el.dataset.index = i;
+      el.dataset.ratio = ratio;
+      bindSplitLine(el);
+      container.appendChild(el);
+    });
+  }
+
+  function bindSplitLine(el) {
+    el.addEventListener('mousedown', function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      isSplitDragging = true;
+      splitDragType = el.dataset.type;
+      splitDragIndex = parseInt(el.dataset.index);
+      splitDragStart = el.dataset.type === 'v' ? e.clientX : e.clientY;
+      if (el.dataset.type === 'v') {
+        splitDragRatioStart = getVRatios()[splitDragIndex];
+      } else {
+        splitDragRatioStart = getHRatios()[splitDragIndex];
+      }
+      el.classList.add('dragging');
+    });
+  }
+
+  document.addEventListener('mousemove', function(e) {
+    if (!isSplitDragging) return;
+    var wrap = $('splitCanvasWrap');
+    var rect = wrap.getBoundingClientRect();
+    var imgX = e.clientX - rect.left - offsetX;
+    var imgY = e.clientY - rect.top - offsetY;
+    var ratio = splitDragType === 'v' ? imgX / imgDisplayW : imgY / imgDisplayH;
+
+    // Clamp: stay within 5%–95% of the image
+    ratio = Math.max(0.05, Math.min(0.95, ratio));
+
+    if (splitDragType === 'v') {
+      // Deep clone so we can modify
+      splitVRatios = getVRatios().slice();
+      splitVRatios[splitDragIndex] = ratio;
+    } else {
+      splitHRatios = getHRatios().slice();
+      splitHRatios[splitDragIndex] = ratio;
+    }
+
+    // Redraw grid
+    var gc = $('splitGridCanvas');
+    drawGridLines(gc.getContext('2d'), gc.width, gc.height);
+
+    // Move the dragged line element
+    var lines = document.querySelectorAll('.split-line');
+    lines.forEach(function(line) {
+      if (line.dataset.type === splitDragType && parseInt(line.dataset.index) === splitDragIndex) {
+        line.dataset.ratio = ratio;
+        if (splitDragType === 'v') {
+          line.style.left = (offsetX + ratio * imgDisplayW) + 'px';
+        } else {
+          line.style.top = (offsetY + ratio * imgDisplayH) + 'px';
+        }
+      }
+    });
+
+    renderSplitLabels();
+    // Update thumb sizes info without full re-render
+    updateSplitInfo();
+  });
+
+  document.addEventListener('mouseup', function() {
+    if (isSplitDragging) {
+      document.querySelectorAll('.split-line').forEach(function(l) { l.classList.remove('dragging'); });
+      isSplitDragging = false;
+      renderSplitPreview();
+    }
+  });
+
+  function renderSplitLabels() {
+    // Remove old labels
+    $('splitCanvasWrap').querySelectorAll('.split-cell-label').forEach(function(el) { el.remove(); });
+
+    var vR = getVRatios();
+    var hR = getHRatios();
+
+    // Compute row/column boundaries
+    var vBoundaries = [0].concat(vR.map(function(r) { return r * imgDisplayW; })).concat([imgDisplayW]);
+    var hBoundaries = [0].concat(hR.map(function(r) { return r * imgDisplayH; })).concat([imgDisplayH]);
+
+    var idx = 0;
+    for (var r = 0; r < splitRows; r++) {
+      for (var c = 0; c < splitCols; c++) {
+        idx++;
+        var chunkW = vBoundaries[c + 1] - vBoundaries[c];
+        var chunkH = hBoundaries[r + 1] - hBoundaries[r];
+        var lx = offsetX + vBoundaries[c] + chunkW / 2;
+        var ly = offsetY + hBoundaries[r] + 8;
+        var label = document.createElement('div');
+        label.className = 'split-cell-label';
+        label.textContent = '#' + idx;
+        label.style.left = lx + 'px';
+        label.style.top = ly + 'px';
+        label.style.transform = 'translateX(-50%)';
+        if (selectedThumbIndex === idx - 1) label.classList.add('highlight');
+        $('splitCanvasWrap').appendChild(label);
+      }
+    }
+  }
+
+  function updateSplitInfo() {
+    var vR = getVRatios();
+    var hR = getHRatios();
+    var vBoundaries = [0].concat(vR.map(function(r) { return r * imgDisplayW; })).concat([imgDisplayW]);
+    var hBoundaries = [0].concat(hR.map(function(r) { return r * imgDisplayH; })).concat([imgDisplayH]);
+
+    // Find the smallest chunk size
+    var minChunkW = imgDisplayW, minChunkH = imgDisplayH;
+    for (var c = 0; c < splitCols; c++) {
+      minChunkW = Math.min(minChunkW, vBoundaries[c + 1] - vBoundaries[c]);
+    }
+    for (var r = 0; r < splitRows; r++) {
+      minChunkH = Math.min(minChunkH, hBoundaries[r + 1] - hBoundaries[r]);
+    }
+
+    var realMinW = Math.round(minChunkW / scale);
+    var realMinH = Math.round(minChunkH / scale);
+    $('splitSrcSize').textContent = srcImage.width + ' × ' + srcImage.height;
+    $('splitCount').textContent = (splitRows * splitCols) + ' 张';
+    $('splitChunkSize').textContent = realMinW + ' × ' + realMinH;
+    $('downloadAllCount').textContent = splitRows * splitCols;
+  }
+
+  function renderSplitPreview() {
+    var preview = $('splitPreview');
+    preview.innerHTML = '';
+
+    var vR = getVRatios();
+    var hR = getHRatios();
+    var vBoundaries = [0].concat(vR.map(function(r) { return r * imgDisplayW; })).concat([imgDisplayW]);
+    var hBoundaries = [0].concat(hR.map(function(r) { return r * imgDisplayH; })).concat([imgDisplayH]);
+
+    var thumbMaxH = 130;
+    var idx = 0;
+    for (var r = 0; r < splitRows; r++) {
+      for (var c = 0; c < splitCols; c++) {
+        idx++;
+        var sx = Math.round(vBoundaries[c] / scale);
+        var sy = Math.round(hBoundaries[r] / scale);
+        var sw = Math.round((vBoundaries[c + 1] - vBoundaries[c]) / scale);
+        var sh = Math.round((hBoundaries[r + 1] - hBoundaries[r]) / scale);
+        var chunkDisplayW = vBoundaries[c + 1] - vBoundaries[c];
+        var chunkDisplayH = hBoundaries[r + 1] - hBoundaries[r];
+        var thumbH = Math.min(thumbMaxH, chunkDisplayH);
+        var thumbW = Math.max(60, Math.round(chunkDisplayW * (thumbH / chunkDisplayH)));
+
+        var thumb = document.createElement('div');
+        thumb.className = 'split-thumb';
+        thumb.style.height = thumbH + 'px';
+        thumb.style.width = thumbW + 'px';
+
+        var tc = document.createElement('canvas');
+        tc.width = sw; tc.height = sh;
+        tc.getContext('2d').drawImage(srcImage, sx, sy, sw, sh, 0, 0, sw, sh);
+        tc.style.width = thumbW + 'px';
+        tc.style.height = thumbH + 'px';
+        tc.style.display = 'block';
+        thumb.appendChild(tc);
+
+        var lbl = document.createElement('div');
+        lbl.className = 'split-thumb-label';
+        lbl.textContent = '#' + idx + '  ' + sw + '×' + sh;
+        thumb.appendChild(lbl);
+
+        var dl = document.createElement('button');
+        dl.className = 'split-thumb-download';
+        dl.textContent = '⬇';
+        dl.title = '下载此块';
+        dl.addEventListener('click', (function(i, s, sy, sw, sh) {
+          return function(e) { e.stopPropagation(); downloadSplitChunk(i, s, sy, sw, sh); };
+        })(idx - 1, sx, sy, sw, sh));
+        thumb.appendChild(dl);
+
+        (function(i) {
+          thumb.addEventListener('click', function() {
+            document.querySelectorAll('.split-thumb').forEach(function(t) { t.classList.remove('selected'); });
+            thumb.classList.add('selected');
+            selectedThumbIndex = i;
+            renderSplitLabels();
+          });
+        })(idx - 1);
+
+        preview.appendChild(thumb);
+      }
+    }
+  }
+
+  function downloadSplitChunk(index, sx, sy, sw, sh) {
+    var mime = outputFormat === 'jpeg' ? 'image/jpeg' : outputFormat === 'webp' ? 'image/webp' : 'image/png';
+    var exp = $('exportCanvasSplit');
+    exp.width = sw; exp.height = sh;
+    exp.getContext('2d').drawImage(srcImage, sx, sy, sw, sh, 0, 0, sw, sh);
+    var baseName = $('infoName').textContent.replace(/\.[^.]+$/, '');
+    triggerDownload(exp, mime, quality, baseName + '_#' + (index + 1) + '.' + (outputFormat === 'jpeg' ? 'jpg' : outputFormat));
+    showToast('已下载 #' + (index + 1) + ' (' + sw + '×' + sh + ')');
+  }
+
+  function downloadAllChunks() {
+    var vR = getVRatios();
+    var hR = getHRatios();
+    var vBoundaries = [0].concat(vR.map(function(r) { return r * imgDisplayW; })).concat([imgDisplayW]);
+    var hBoundaries = [0].concat(hR.map(function(r) { return r * imgDisplayH; })).concat([imgDisplayH]);
+
+    var mime = outputFormat === 'jpeg' ? 'image/jpeg' : outputFormat === 'webp' ? 'image/webp' : 'image/png';
+    var baseName = $('infoName').textContent.replace(/\.[^.]+$/, '');
+    var ext = outputFormat === 'jpeg' ? 'jpg' : outputFormat;
+
+    var btn = $('downloadAllBtn');
+    var origHTML = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '⏳ 打包中...';
+
+    var zip = new JSZip();
+    var folder = zip.folder(baseName + '_split');
+    var exp = $('exportCanvasSplit');
+    var expCtx = exp.getContext('2d');
+    var idx = 0;
+
+    for (var r = 0; r < splitRows; r++) {
+      for (var c = 0; c < splitCols; c++) {
+        idx++;
+        var sx = Math.round(vBoundaries[c] / scale);
+        var sy = Math.round(hBoundaries[r] / scale);
+        var sw = Math.round((vBoundaries[c + 1] - vBoundaries[c]) / scale);
+        var sh = Math.round((hBoundaries[r + 1] - hBoundaries[r]) / scale);
+        exp.width = sw; exp.height = sh;
+        expCtx.drawImage(srcImage, sx, sy, sw, sh, 0, 0, sw, sh);
+        var dataUrl = exp.toDataURL(mime, quality);
+        var base64 = dataUrl.split(',')[1];
+        folder.file(baseName + '_#' + idx + '.' + ext, base64, { base64: true });
+      }
+    }
+
+    zip.generateAsync({ type: 'blob' }).then(function(blob) {
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.download = baseName + '_split.zip';
+      a.href = url;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function() { URL.revokeObjectURL(url); }, 1500);
+      btn.disabled = false;
+      btn.innerHTML = origHTML;
+      var sizeKB = Math.round(blob.size / 1024);
+      showToast('已打包 ' + (splitRows * splitCols) + ' 张 (' + (sizeKB >= 1024 ? (sizeKB / 1024).toFixed(1) + 'MB' : sizeKB + 'KB') + ')');
+    }).catch(function(err) {
+      btn.disabled = false;
+      btn.innerHTML = origHTML;
+      showToast('打包失败，请重试', 'error');
+      console.error(err);
+    });
+  }
+
+  // Split pattern buttons
+  document.querySelectorAll('.split-pattern-btn').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      document.querySelectorAll('.split-pattern-btn').forEach(function(b) { b.classList.remove('active'); });
+      btn.classList.add('active');
+      splitRows = parseInt(btn.dataset.rows);
+      splitCols = parseInt(btn.dataset.cols);
+      splitVRatios = null;
+      splitHRatios = null;
+      selectedThumbIndex = -1;
+      if (srcImage) {
+        layoutSplitCanvas();
+        drawSplitCanvas();
+        renderSplitPreview();
+        updateSplitInfo();
+      }
+    });
+  });
+
+  $('splitQualitySlider').addEventListener('input', function(e) {
+    $('splitQualityVal').textContent = e.target.value + '%';
+  });
+
+  $('downloadAllBtn').addEventListener('click', downloadAllChunks);
+
+  // ══════════════════════════════════════
+  // SHARED
+  // ══════════════════════════════════════
+  function triggerDownload(canvas, mimeType, q, filename) {
+    var dataUrl = canvas.toDataURL(mimeType, q);
+    var a = document.createElement('a');
+    a.download = filename;
+    a.href = dataUrl;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function() { document.body.removeChild(a); }, 150);
+  }
+
+  function bindFormatBtns(containerId) {
+    document.querySelectorAll('#' + containerId + ' .format-btn').forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        document.querySelectorAll('#' + containerId + ' .format-btn').forEach(function(b) { b.classList.remove('active'); });
+        btn.classList.add('active');
+        outputFormat = btn.dataset.format;
+      });
+    });
+  }
+  bindFormatBtns('cropPanels');
+  bindFormatBtns('splitPanels');
+
+  $('qualitySlider').addEventListener('input', function(e) {
+    quality = e.target.value / 100;
+    $('qualityVal').textContent = e.target.value + '%';
+  });
+
+  // Upload zone
+  var uploadZone = $('uploadZone');
+  var fileInput = $('fileInput');
+  uploadZone.addEventListener('click', function() { fileInput.click(); });
+  fileInput.addEventListener('change', function(e) {
+    if (e.target.files[0]) loadImage(e.target.files[0]);
+  });
+  uploadZone.addEventListener('dragover', function(e) { e.preventDefault(); uploadZone.classList.add('drag-over'); });
+  uploadZone.addEventListener('dragleave', function() { uploadZone.classList.remove('drag-over'); });
+  uploadZone.addEventListener('drop', function(e) {
+    e.preventDefault();
+    uploadZone.classList.remove('drag-over');
+    var f = e.dataTransfer.files[0];
+    if (f && f.type.startsWith('image/')) loadImage(f);
+    else showToast('请拖入图片文件', 'error');
+  });
+
+  // Paste support
+  document.addEventListener('paste', function(e) {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    var items = e.clipboardData.items;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].type.startsWith('image/')) {
+        e.preventDefault();
+        var f = items[i].getAsFile();
+        if (f) loadImage(f);
+        return;
+      }
+    }
+  });
+
+  // Change image
+  $('changeImgBtn').addEventListener('click', resetEditor);
+  $('splitChangeImgBtn').addEventListener('click', resetEditor);
+
+  function resetEditor() {
+    srcImage = null;
+    undoStack = [];
+    $('editorArea').style.display = 'none';
+    uploadZone.style.display = 'flex';
+    document.querySelector('.tab-nav').style.display = 'none';
+    fileInput.value = '';
+    $('splitLines').innerHTML = '';
+    var gc = $('splitGridCanvas');
+    if (gc) gc.getContext('2d').clearRect(0, 0, gc.width, gc.height);
+    $('splitCanvasWrap').querySelectorAll('.split-cell-label').forEach(function(el) { el.remove(); });
+  }
+
+  // Resize
+  var resizeTimer;
+  window.addEventListener('resize', function() {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function() {
+      if (!srcImage) return;
+      if (currentTab === 'crop') {
+        layoutCanvas();
+        constrainCrop();
+        drawCanvas();
+      } else {
+        layoutSplitCanvas();
+        drawSplitCanvas();
+        renderSplitPreview();
+      }
+    }, 150);
+  });
+
+  // Keyboard shortcuts
+  document.addEventListener('keydown', function(e) {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (!srcImage) return;
+    if ((e.ctrlKey || e.metaKey) && e.key === 'z') {
+      e.preventDefault();
+      undo();
+      return;
+    }
+    if (currentTab !== 'crop') return;
+    var step = e.shiftKey ? 10 : 1;
+    switch (e.key) {
+      case 'ArrowLeft':  cropX -= step; break;
+      case 'ArrowRight': cropX += step; break;
+      case 'ArrowUp':    cropY -= step; break;
+      case 'ArrowDown':  cropY += step; break;
+      default: return;
+    }
+    e.preventDefault();
+    constrainCrop();
+    drawCanvas();
+  });
+
+  // Touch support for crop
+  var touchMode = null;
+  var touchStartX = 0, touchStartY = 0;
+  var touchCropStart = {};
+  var initialPinchDist = 0;
+
+  $('canvasWrap').addEventListener('touchstart', function(e) {
+    if (!srcImage) return;
+    if (e.touches.length === 1) {
+      var t = e.touches[0];
+      var rect = $('canvasWrap').getBoundingClientRect();
+      touchStartX = t.clientX - rect.left;
+      touchStartY = t.clientY - rect.top;
+      if (touchStartX >= cropX && touchStartX <= cropX + cropW &&
+          touchStartY >= cropY && touchStartY <= cropY + cropH) {
+        touchMode = 'move';
+        touchCropStart = { x: cropX, y: cropY };
+        pushUndo();
+      } else {
+        touchMode = 'jump';
+        touchCropStart = { x: cropX - touchStartX, y: cropY - touchStartY };
+        pushUndo();
+      }
+    } else if (e.touches.length === 2) {
+      touchMode = 'pinch';
+      initialPinchDist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+    }
+  }, { passive: true });
+
+  $('canvasWrap').addEventListener('touchmove', function(e) {
+    e.preventDefault();
+    if (!srcImage) return;
+    var rect = $('canvasWrap').getBoundingClientRect();
+    if (touchMode === 'move' || touchMode === 'jump') {
+      var t = e.touches[0];
+      var tx = t.clientX - rect.left;
+      var ty = t.clientY - rect.top;
+      if (touchMode === 'move') {
+        cropX += tx - (touchStartX + (cropX - touchCropStart.x));
+        cropY += ty - (touchStartY + (cropY - touchCropStart.y));
+      } else {
+        cropX = tx + touchCropStart.x;
+        cropY = ty + touchCropStart.y;
+      }
+      constrainCrop();
+      drawCanvas();
+    } else if (touchMode === 'pinch' && e.touches.length === 2) {
+      var dist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      var factor = dist / initialPinchDist;
+      imgDisplayW = Math.round(srcImage.width * scale * factor);
+      imgDisplayH = Math.round(srcImage.height * scale * factor);
+      offsetX = rect.width / 2 - imgDisplayW / 2;
+      offsetY = rect.height / 2 - imgDisplayH / 2;
+      scale = imgDisplayW / srcImage.width;
+      initialPinchDist = dist;
+      constrainCrop();
+      drawCanvas();
+    }
+  }, { passive: false });
+
+  $('canvasWrap').addEventListener('touchend', function() {
+    touchMode = null;
+    touchStartX = 0; touchStartY = 0;
+    if (srcImage && currentTab === 'crop') drawCanvas();
+  }, { passive: true });
+
+})();
+</script>
+</body>
+</html>
